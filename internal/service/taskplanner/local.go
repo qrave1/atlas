@@ -142,6 +142,7 @@ func (t localTasks) Apply(ctx context.Context, action model.TaskAction, operatio
 		} else {
 			task.Title, task.Notes, task.DueDate = action.Title, action.Notes, action.DueDate
 			task.EstimateMinutes, task.RepeatReminder = action.EstimateMinutes, action.RepeatReminder
+			task.ReminderRetries = 0
 			task.ScheduledAt, task.NextReminderAt = nil, time.Time{}
 			if action.ScheduledAt != "" {
 				planned, parseErr := time.Parse(time.RFC3339, action.ScheduledAt)

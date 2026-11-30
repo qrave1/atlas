@@ -31,6 +31,7 @@ type Task struct {
 	RepeatReminder  bool       `json:"repeat_reminder,omitempty"`
 	NextReminderAt  time.Time  `json:"next_reminder_at,omitempty"`
 	SnoozeCount     int        `json:"snooze_count,omitempty"`
+	ReminderRetries int        `json:"reminder_retries,omitempty"`
 	Status          string     `json:"status"`
 	ParentID        string     `json:"parent_id,omitempty"`
 	ETag            string     `json:"etag"`
@@ -81,4 +82,5 @@ type State struct {
 	RescheduleTaskID   string            `json:"reschedule_task_id,omitempty"`
 	EpicInputID        string            `json:"epic_input_id,omitempty"`
 	EpicInputMode      string            `json:"epic_input_mode,omitempty"`
+	QuickAddPending    bool              `json:"quick_add_pending,omitempty"`
 }

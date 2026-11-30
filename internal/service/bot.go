@@ -281,6 +281,8 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 		case "remind":
 			action, taskID, _ := strings.Cut(id, ":")
 			reply, err = b.assistant.Reminder(ctx, action, taskID)
+		case "quick":
+			reply, err = b.beginQuickAdd(ctx)
 		default:
 			return nil
 		}
@@ -315,13 +317,15 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 		}
 		switch text {
 		case "/start", "/help":
-			reply.Text = "Я Atlas, ваш личный помощник и планировщик. Отправьте задачу голосом или текстом. Утренний план — ежедневно в 10:00, обзор — в 22:00 (МСК). Изменения, предложенные AI, записываются после подтверждения.\n\n/today — план на сегодня\n/epics — учебные и другие крупные цели\n/settings — настройки моделей\n/tasks — мои задачи\n/cancel — отменить диалог\n/resume — продолжить прерванную запись\n/discard — прекратить оставшиеся действия без отката уже выполненных"
+			reply.Text = "Я Atlas, ваш личный помощник и планировщик. Отправьте задачу голосом или текстом. Утренний план — ежедневно в 10:00, обзор — в 22:00 (МСК). Изменения, предложенные AI, записываются после подтверждения.\n\n/today — план на сегодня\n/add — быстро добавить задачу\n/epics — учебные и другие крупные цели\n/settings — настройки моделей\n/tasks — мои задачи\n/cancel — отменить диалог\n/resume — продолжить прерванную запись\n/discard — прекратить оставшиеся действия без отката уже выполненных"
 		case "/settings", "/models":
 			return b.showSettings(ctx)
 		case "/epics":
 			reply, err = b.assistant.Epics(ctx)
 		case "/tasks":
 			reply, err = b.assistant.Tasks(ctx)
+		case "/add":
+			reply, err = b.beginQuickAdd(ctx)
 		case "/cancel":
 			reply, err = b.assistant.Cancel(ctx, "", false)
 		case "/discard":
@@ -336,7 +340,13 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 				if loadErr != nil {
 					return loadErr
 				}
-				if state.EpicInputMode != "" {
+				if state.QuickAddPending {
+					state.QuickAddPending = false
+					if err = b.repo.Save(ctx, state); err != nil {
+						return err
+					}
+					text = "Быстро добавь самостоятельную задачу без родителя. Не задавай уточняющих вопросов о сроке, времени, длительности или эпике, если пользователь сам их не указал. Если достаточно названия, предложи её сразу. Запрос пользователя: " + text
+				} else if state.EpicInputMode != "" {
 					epicID, mode := state.EpicInputID, state.EpicInputMode
 					state.EpicInputID, state.EpicInputMode = "", ""
 					if err = b.repo.Save(ctx, state); err != nil {
@@ -397,6 +407,19 @@ func (b *Bot) sendScheduled(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (b *Bot) beginQuickAdd(ctx context.Context) (model.Reply, error) {
+	state, err := b.repo.Load(ctx)
+	if err != nil {
+		return model.Reply{}, err
+	}
+	state.QuickAddPending = true
+	state.EpicInputID, state.EpicInputMode, state.RescheduleTaskID = "", "", ""
+	if err := b.repo.Save(ctx, state); err != nil {
+		return model.Reply{}, err
+	}
+	return model.Reply{Text: "Опиши или надиктуй задачу одной фразой. Срок, время, длительность и эпик необязательны; сначала покажу короткий черновик."}, nil
 }
 
 func Authorized(u tele.Update) bool {

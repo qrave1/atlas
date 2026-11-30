@@ -451,6 +451,8 @@ func (s *Service) Tasks(ctx context.Context) (model.Reply, error) {
 			status = "⏸ "
 		} else if task.Type == "epic" {
 			status = "◆ "
+		} else if task.Status == "active" {
+			status = "▶ "
 		}
 		fmt.Fprintf(&b, "%s%s\n", status, task.Title)
 		if children[task.ID] > 0 {
@@ -478,7 +480,7 @@ func (s *Service) Tasks(ctx context.Context) (model.Reply, error) {
 	if count == 0 {
 		b.WriteString("Пока нет задач.")
 	}
-	return model.Reply{Text: b.String()}, nil
+	return model.Reply{Text: b.String(), Buttons: [][]model.Button{{{Text: "＋ Быстро добавить задачу", Data: "quick:add"}}}}, nil
 }
 
 func (s *Service) Epics(ctx context.Context) (model.Reply, error) {
@@ -858,7 +860,8 @@ func (s *Service) Scheduled(ctx context.Context) ([]model.Reply, error) {
 			text += fmt.Sprintf("\nТы уже откладывал эту задачу %d раза. Что мешает? Могу помочь уменьшить следующий шаг.", task.SnoozeCount)
 		}
 		buttons := [][]model.Button{
-			{{Text: "Готово", Data: "remind:done:" + task.ID}, {Text: "15 минут", Data: "remind:snooze15:" + task.ID}, {Text: "1 час", Data: "remind:snooze60:" + task.ID}},
+			{{Text: "Приступил", Data: "remind:start:" + task.ID}, {Text: "Готово", Data: "remind:done:" + task.ID}},
+			{{Text: "15 минут", Data: "remind:snooze15:" + task.ID}, {Text: "1 час", Data: "remind:snooze60:" + task.ID}},
 			{{Text: "Завтра", Data: "remind:tomorrow:" + task.ID}, {Text: "Перенести…", Data: "remind:reschedule:" + task.ID}, {Text: "Застрял — разбить шаг", Data: "remind:stuck:" + task.ID}},
 		}
 		replies = append(replies, model.Reply{Text: text, Buttons: buttons, Schedule: "reminder", ScheduleDate: task.ID})
@@ -881,7 +884,11 @@ func (s *Service) ScheduleSent(ctx context.Context, schedule, date string) error
 		if !ok || task.NextReminderAt.IsZero() {
 			return nil
 		}
-		if task.RepeatReminder {
+		if task.ReminderRetries < 3 {
+			delays := [...]time.Duration{15 * time.Minute, time.Hour, 3 * time.Hour}
+			task.NextReminderAt = s.now().In(s.location).Add(delays[task.ReminderRetries])
+			task.ReminderRetries++
+		} else if task.RepeatReminder {
 			next := s.now().In(s.location).Add(4 * time.Hour)
 			if next.Hour() >= 20 {
 				next = time.Date(next.Year(), next.Month(), next.Day()+1, 11, 0, 0, 0, s.location)
@@ -911,6 +918,12 @@ func (s *Service) Reminder(ctx context.Context, action, taskID string) (model.Re
 	}
 	now := s.now().In(s.location)
 	switch action {
+	case "start":
+		task.Status = "active"
+		task.NextReminderAt = time.Time{}
+		task.ReminderRetries = 0
+		state.Tasks[task.ID] = task
+		return model.Reply{Text: "Отлично, отметил, что ты приступил: " + task.Title}, s.repo.Save(ctx, state)
 	case "done":
 		_, err = s.tasks.Apply(ctx, model.TaskAction{Kind: "complete", TaskID: task.ID, Before: &task}, "reminder-done-"+store.NewID(), "")
 		if errors.Is(err, errEpicHasOpenTask) {
@@ -927,6 +940,7 @@ func (s *Service) Reminder(ctx context.Context, action, taskID string) (model.Re
 		}
 		task.NextReminderAt = now.Add(delay)
 		task.SnoozeCount++
+		task.ReminderRetries = 0
 		state.Tasks[task.ID] = task
 		return model.Reply{Text: fmt.Sprintf("Отложил на %d минут.", int(delay.Minutes())), Buttons: nil}, s.repo.Save(ctx, state)
 	case "tomorrow":
@@ -958,12 +972,21 @@ func (s *Service) Reminder(ctx context.Context, action, taskID string) (model.Re
 		}
 		return model.Reply{Text: "Перенёс задачу на завтра: " + task.Title}, nil
 	case "reschedule":
+		task.NextReminderAt = time.Time{}
+		task.ReminderRetries = 0
+		state.Tasks[taskID] = task
 		state.RescheduleTaskID = taskID
 		if err := s.repo.Save(ctx, state); err != nil {
 			return model.Reply{}, err
 		}
 		return model.Reply{Text: "На какую дату или время перенести «" + task.Title + "»? Напишите, например: «на пятницу в 14:00»."}, nil
 	case "stuck":
+		task.NextReminderAt = time.Time{}
+		task.ReminderRetries = 0
+		state.Tasks[taskID] = task
+		if err := s.repo.Save(ctx, state); err != nil {
+			return model.Reply{}, err
+		}
 		prompt := "Разбей эпик task_id=" + task.ID + " «" + task.Title + "» на один самый маленький конкретный следующий шаг. Создай ровно одну короткую подзадачу с parent_task_id=" + task.ID + ". Не меняй эпик и другие задачи. Если непонятно, что мешает, задай один короткий вопрос."
 		return s.Text(ctx, prompt)
 	default:
@@ -1107,6 +1130,7 @@ func (s *Service) Cancel(ctx context.Context, id string, discard bool) (model.Re
 	state.TaskPending = nil
 	state.RescheduleTaskID = ""
 	state.EpicInputID, state.EpicInputMode = "", ""
+	state.QuickAddPending = false
 	state.History = nil
 	return model.Reply{Text: "Текущий диалог и оставшиеся действия отменены. Уже записанные задачи сохранены. /tasks — проверить список."}, s.repo.Save(ctx, state)
 }
