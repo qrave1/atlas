@@ -105,6 +105,7 @@ func (s *Service) Text(ctx context.Context, text string) (model.Reply, error) {
 		return model.Reply{Text: decision.Reply}, s.repo.Save(ctx, state)
 	}
 	p := &model.TaskProposal{ID: store.NewID(), CreatedAt: s.now(), Status: "ready", Actions: decision.Actions}
+	normalizeParentReferences(p, explicitlyRequestsParent(text))
 	if err = s.prepare(ctx, &state, p); err != nil {
 		reply := "Нужно уточнить план: " + err.Error()
 		addHistory(&state, "assistant", reply)
@@ -115,6 +116,48 @@ func (s *Service) Text(ctx context.Context, text string) (model.Reply, error) {
 	preview := s.render(p)
 	addHistory(&state, "assistant", preview)
 	return model.Reply{Text: preview, ProposalID: p.ID}, s.repo.Save(ctx, state)
+}
+
+func explicitlyRequestsParent(text string) bool {
+	for _, marker := range []string{"Текст распознавания: ", "Запрос пользователя: "} {
+		if index := strings.LastIndex(text, marker); index >= 0 {
+			text = text[index+len(marker):]
+		}
+	}
+	text = strings.ToLower(text)
+	for _, phrase := range []string{"без родителя", "без привязки", "не привязывай", "не добавляй в эпик", "самостоятельную задачу"} {
+		if strings.Contains(text, phrase) {
+			return false
+		}
+	}
+	for _, phrase := range []string{"в эпик", "в эпике", "к эпику", "подзадач", "привяжи", "привязать к", "вложи в", "разбей на шаг", "разбить на шаг"} {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeParentReferences(proposal *model.TaskProposal, explicitlyRequested bool) {
+	for i := range proposal.Actions {
+		action := &proposal.Actions[i]
+		if action.Kind != "create" {
+			continue
+		}
+		if !explicitlyRequested {
+			action.ParentID, action.ParentIndex = "", nil
+			continue
+		}
+		if action.ParentIndex != nil {
+			parentIndex := *action.ParentIndex
+			if parentIndex < 0 || parentIndex >= i || proposal.Actions[parentIndex].Kind != "create" || proposal.Actions[parentIndex].ParentIndex != nil {
+				action.ParentIndex = nil
+			}
+		}
+		if action.ParentID != "" && action.ParentIndex != nil {
+			action.ParentIndex = nil
+		}
+	}
 }
 
 func (s *Service) prepare(ctx context.Context, state *model.State, proposal *model.TaskProposal) error {
@@ -134,19 +177,13 @@ func (s *Service) prepare(ctx context.Context, state *model.State, proposal *mod
 				return errors.New("тип должен быть task или epic")
 			}
 			if action.ParentID != "" && action.ParentIndex != nil {
-				return errors.New("подзадача должна ссылаться на один эпик")
+				action.ParentIndex = nil
 			}
 			if action.ParentID != "" && state.Tasks[action.ParentID].ID == "" {
 				return errors.New("эпик должен быть создан Atlas")
 			}
 			if action.ParentID != "" && state.Tasks[action.ParentID].Status == "completed" {
 				return errors.New("нельзя добавлять задачи в завершённый эпик")
-			}
-			if action.ParentIndex != nil {
-				parentIndex := *action.ParentIndex
-				if parentIndex < 0 || parentIndex >= i || proposal.Actions[parentIndex].Kind != "create" || proposal.Actions[parentIndex].ParentIndex != nil {
-					return errors.New("подзадача должна ссылаться на более раннюю родительскую задачу")
-				}
 			}
 			if err := s.validateTask(action.Title, action.Notes, action.DueDate); err != nil {
 				return err
