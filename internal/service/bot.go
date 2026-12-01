@@ -370,6 +370,8 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 						return sendReply(ctx, b.telegram, model.Reply{Text: err.Error()})
 					}
 					text = "Перенеси задачу task_id=" + taskID + " на указанное пользователем время: " + text
+				} else if message.Voice != nil {
+					text = "Обработай это голосовое как самостоятельную задачу без родителя. Не спрашивай, к какому эпику её привязать; создай обычную задачу, если пользователь явно не попросил добавить её в конкретный эпик. Текст распознавания: " + text
 				}
 				reply, err = b.assistant.Text(ctx, text)
 			}
