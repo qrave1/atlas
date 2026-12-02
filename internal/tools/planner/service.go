@@ -1,4 +1,4 @@
-package taskplanner
+package planner
 
 import (
 	"context"

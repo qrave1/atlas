@@ -19,6 +19,7 @@ import (
 	tele "gopkg.in/telebot.v4"
 
 	"github.com/qrave1/atlas/internal/config"
+	"github.com/qrave1/atlas/internal/core"
 	"github.com/qrave1/atlas/internal/model"
 )
 
@@ -146,17 +147,11 @@ type Transcriber interface {
 type Assistant interface {
 	Invalidate(context.Context) error
 	Text(context.Context, string) (model.Reply, error)
-	Tasks(context.Context) (model.Reply, error)
-	Epics(context.Context) (model.Reply, error)
-	EpicAction(context.Context, string, string) (model.Reply, error)
 	Confirm(context.Context, string) (model.Reply, error)
 	Cancel(context.Context, string, bool) (model.Reply, error)
 	Resume(context.Context) (model.Reply, error)
-	Today(context.Context) (model.Reply, error)
-	DailyAction(context.Context, string, string) (model.Reply, error)
 	Scheduled(context.Context) ([]model.Reply, error)
 	ScheduleSent(context.Context, string, string) error
-	Reminder(context.Context, string, string) (model.Reply, error)
 }
 
 type StateRepository interface {
@@ -165,6 +160,7 @@ type StateRepository interface {
 }
 
 type Bot struct {
+	registry    *core.Registry
 	telegram    *tele.Bot
 	assistant   Assistant
 	repo        StateRepository
@@ -172,13 +168,13 @@ type Bot struct {
 	log         *slog.Logger
 }
 
-func New(ctx context.Context, cfg config.Telegram, service Assistant, repo StateRepository, transcriber Transcriber, logger *slog.Logger) (*Bot, error) {
+func New(ctx context.Context, cfg config.Telegram, service Assistant, registry *core.Registry, repo StateRepository, transcriber Transcriber, logger *slog.Logger) (*Bot, error) {
 	client := config.HTTPClient(70 * time.Second)
 	api, err := newTelegram(ctx, tele.Settings{Token: cfg.Token, Client: client, Updates: 1}, logger)
 	if err != nil {
 		return nil, err
 	}
-	return &Bot{api, service, repo, transcriber, logger}, nil
+	return &Bot{registry, api, service, repo, transcriber, logger}, nil
 }
 
 func (b *Bot) Run(ctx context.Context) error {
@@ -270,21 +266,14 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 			reply, err = b.assistant.Confirm(ctx, id)
 		case "cancel":
 			reply, err = b.assistant.Cancel(ctx, id, false)
-		case "today":
-			reply, err = b.assistant.Today(ctx)
-		case "daily":
-			action, taskID, _ := strings.Cut(id, ":")
-			reply, err = b.assistant.DailyAction(ctx, action, taskID)
-		case "epic":
-			action, epicID, _ := strings.Cut(id, ":")
-			reply, err = b.assistant.EpicAction(ctx, action, epicID)
-		case "remind":
-			action, taskID, _ := strings.Cut(id, ":")
-			reply, err = b.assistant.Reminder(ctx, action, taskID)
 		case "quick":
 			reply, err = b.beginQuickAdd(ctx)
 		default:
-			return nil
+			h := b.registry.Lookup(kind)
+			if h == nil {
+				return nil
+			}
+			reply, err = h(ctx, id)
 		}
 	} else {
 		message := u.Message
@@ -320,10 +309,6 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 			reply.Text = "Я Atlas, ваш личный помощник и планировщик. Отправьте задачу голосом или текстом. Утренний план — ежедневно в 10:00, обзор — в 22:00 (МСК). Изменения, предложенные AI, записываются после подтверждения.\n\n/today — план на сегодня\n/add — быстро добавить задачу\n/epics — учебные и другие крупные цели\n/settings — настройки моделей\n/tasks — мои задачи\n/cancel — отменить диалог\n/resume — продолжить прерванную запись\n/discard — прекратить оставшиеся действия без отката уже выполненных"
 		case "/settings", "/models":
 			return b.showSettings(ctx)
-		case "/epics":
-			reply, err = b.assistant.Epics(ctx)
-		case "/tasks":
-			reply, err = b.assistant.Tasks(ctx)
 		case "/add":
 			reply, err = b.beginQuickAdd(ctx)
 		case "/cancel":
@@ -333,7 +318,9 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 		case "/resume":
 			reply, err = b.assistant.Resume(ctx)
 		default:
-			if text == "" {
+			if h := b.registry.Lookup(text); strings.HasPrefix(text, "/") && h != nil {
+				reply, err = h(ctx, "")
+			} else if text == "" {
 				reply.Text = "Поддерживаются текст и голосовые сообщения."
 			} else {
 				state, loadErr := b.repo.Load(ctx)

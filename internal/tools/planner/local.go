@@ -1,4 +1,4 @@
-package taskplanner
+package planner
 
 import (
 	"context"
@@ -168,7 +168,6 @@ func (t localTasks) Apply(ctx context.Context, action model.TaskAction, operatio
 	default:
 		return "", errors.New("unknown task action")
 	}
-	return "", errors.New("unknown task action")
 }
 
 func indexOf(ids []string, id string) int {
