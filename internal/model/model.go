@@ -65,22 +65,38 @@ type TaskProposal struct {
 	Completed int          `json:"completed"`
 }
 
+type Topics struct {
+	Inbox int `json:"inbox,omitempty"`
+	Plan  int `json:"plan,omitempty"`
+	Epics int `json:"epics,omitempty"`
+}
+type Conversation struct {
+	History          []Message     `json:"history,omitempty"`
+	TaskPending      *TaskProposal `json:"task_pending,omitempty"`
+	RescheduleTaskID string        `json:"reschedule_task_id,omitempty"`
+	EpicInputID      string        `json:"epic_input_id,omitempty"`
+	EpicInputMode    string        `json:"epic_input_mode,omitempty"`
+	QuickAddPending  bool          `json:"quick_add_pending,omitempty"`
+}
 type State struct {
-	ChatModel          string            `json:"chat_model,omitempty"`
-	TranscribeModel    string            `json:"transcribe_model,omitempty"`
-	InstallationID     string            `json:"installation_id"`
-	TaskStorageVersion int               `json:"task_storage_version"`
-	Offset             int64             `json:"offset"`
-	History            []Message         `json:"history"`
-	Tasks              map[string]Task   `json:"tasks,omitempty"`
-	TaskOperations     map[string]string `json:"task_operations,omitempty"`
-	TaskPending        *TaskProposal     `json:"task_pending,omitempty"`
-	DailyPlanDate      string            `json:"daily_plan_date,omitempty"`
-	DailyPlanIDs       []string          `json:"daily_plan_ids,omitempty"`
-	MorningSentDate    string            `json:"morning_sent_date,omitempty"`
-	EveningSentDate    string            `json:"evening_sent_date,omitempty"`
-	RescheduleTaskID   string            `json:"reschedule_task_id,omitempty"`
-	EpicInputID        string            `json:"epic_input_id,omitempty"`
-	EpicInputMode      string            `json:"epic_input_mode,omitempty"`
-	QuickAddPending    bool              `json:"quick_add_pending,omitempty"`
+	Topics              Topics               `json:"topics"`
+	Conversations       map[int]Conversation `json:"conversations,omitempty"`
+	DefaultConversation Conversation         `json:"-"`
+	ChatModel           string               `json:"chat_model,omitempty"`
+	TranscribeModel     string               `json:"transcribe_model,omitempty"`
+	InstallationID      string               `json:"installation_id"`
+	TaskStorageVersion  int                  `json:"task_storage_version"`
+	Offset              int64                `json:"offset"`
+	History             []Message            `json:"history"`
+	Tasks               map[string]Task      `json:"tasks,omitempty"`
+	TaskOperations      map[string]string    `json:"task_operations,omitempty"`
+	TaskPending         *TaskProposal        `json:"task_pending,omitempty"`
+	DailyPlanDate       string               `json:"daily_plan_date,omitempty"`
+	DailyPlanIDs        []string             `json:"daily_plan_ids,omitempty"`
+	MorningSentDate     string               `json:"morning_sent_date,omitempty"`
+	EveningSentDate     string               `json:"evening_sent_date,omitempty"`
+	RescheduleTaskID    string               `json:"reschedule_task_id,omitempty"`
+	EpicInputID         string               `json:"epic_input_id,omitempty"`
+	EpicInputMode       string               `json:"epic_input_mode,omitempty"`
+	QuickAddPending     bool                 `json:"quick_add_pending,omitempty"`
 }

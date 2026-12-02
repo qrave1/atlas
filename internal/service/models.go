@@ -47,7 +47,7 @@ func (b *Bot) showSettings(ctx context.Context) error {
 		{{Text: "Модель транскрибации", Data: "settings:speech"}},
 	}}
 	return retryTelegram(ctx, func() error {
-		_, err := b.telegram.Send(tele.ChatID(config.OwnerID), fmt.Sprintf("Настройки Atlas\n\nГенерация: %s\nТранскрибация: %s", chat, speech), markup)
+		_, err := b.telegram.Send(tele.ChatID(config.OwnerID), fmt.Sprintf("Настройки Atlas\n\nГенерация: %s\nТранскрибация: %s", chat, speech), &tele.SendOptions{ReplyMarkup: markup, ThreadID: conversationTopic(ctx)})
 		return err
 	})
 }
@@ -73,7 +73,7 @@ func (b *Bot) showModelChoices(ctx context.Context, kind string) error {
 	}
 	markup.InlineKeyboard = append(markup.InlineKeyboard, []tele.InlineButton{{Text: "← Настройки", Data: "settings:open"}})
 	return retryTelegram(ctx, func() error {
-		_, err := b.telegram.Send(tele.ChatID(config.OwnerID), title+". Текущая отмечена галочкой.", markup)
+		_, err := b.telegram.Send(tele.ChatID(config.OwnerID), title+". Текущая отмечена галочкой.", &tele.SendOptions{ReplyMarkup: markup, ThreadID: conversationTopic(ctx)})
 		return err
 	})
 }

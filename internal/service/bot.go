@@ -239,6 +239,12 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 		return nil
 	}
 
+	message := u.Message
+	if u.Callback != nil {
+		message = u.Callback.Message
+	}
+	ctx = topicContext(ctx, message.ThreadID)
+
 	var reply model.Reply
 	var err error
 
@@ -307,6 +313,8 @@ func (b *Bot) handleUpdate(ctx context.Context, u tele.Update) error {
 		switch text {
 		case "/start", "/help":
 			reply.Text = "Я Atlas, ваш личный помощник и планировщик. Отправьте задачу голосом или текстом. Утренний план — ежедневно в 10:00, обзор — в 22:00 (МСК). Изменения, предложенные AI, записываются после подтверждения.\n\n/today — план на сегодня\n/add — быстро добавить задачу\n/epics — учебные и другие крупные цели\n/settings — настройки моделей\n/tasks — мои задачи\n/cancel — отменить диалог\n/resume — продолжить прерванную запись\n/discard — прекратить оставшиеся действия без отката уже выполненных"
+		case "/setup_topics":
+			reply, err = b.setupTopics(ctx)
 		case "/settings", "/models":
 			return b.showSettings(ctx)
 		case "/add":
@@ -385,8 +393,12 @@ func (b *Bot) sendScheduled(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	state, err := b.repo.Load(ctx)
+	if err != nil {
+		return err
+	}
 	for _, reply := range replies {
-		if err := sendReply(ctx, b.telegram, reply); err != nil {
+		if err := sendTopicReply(ctx, b.telegram, reply, state.Topics.Plan); err != nil {
 			return err
 		}
 		if reply.Schedule != "" {

@@ -119,10 +119,34 @@ func (s *Store) Load(ctx context.Context) (model.State, error) {
 			return state, err
 		}
 	}
+	if id := conversationID(ctx); id != 0 {
+		state.DefaultConversation = conversationFrom(state)
+		useConversation(&state, state.Conversations[id])
+	}
 	return state, nil
 }
 
+func conversationFrom(state model.State) model.Conversation {
+	return model.Conversation{History: state.History, TaskPending: state.TaskPending, RescheduleTaskID: state.RescheduleTaskID, EpicInputID: state.EpicInputID, EpicInputMode: state.EpicInputMode, QuickAddPending: state.QuickAddPending}
+}
+
+func useConversation(state *model.State, conversation model.Conversation) {
+	state.History = conversation.History
+	state.TaskPending = conversation.TaskPending
+	state.RescheduleTaskID = conversation.RescheduleTaskID
+	state.EpicInputID = conversation.EpicInputID
+	state.EpicInputMode = conversation.EpicInputMode
+	state.QuickAddPending = conversation.QuickAddPending
+}
+
 func (s *Store) Save(ctx context.Context, state model.State) error {
+	if id := conversationID(ctx); id != 0 {
+		if state.Conversations == nil {
+			state.Conversations = make(map[int]model.Conversation)
+		}
+		state.Conversations[id] = conversationFrom(state)
+		useConversation(&state, state.DefaultConversation)
+	}
 	raw, err := json.Marshal(state)
 	if err != nil {
 		return err

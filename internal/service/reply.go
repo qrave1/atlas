@@ -13,6 +13,10 @@ import (
 )
 
 func sendReply(ctx context.Context, api *tele.Bot, reply model.Reply) error {
+	return sendTopicReply(ctx, api, reply, conversationTopic(ctx))
+}
+
+func sendTopicReply(ctx context.Context, api *tele.Bot, reply model.Reply, topic int) error {
 	runes := []rune(reply.Text)
 	if len(runes) == 0 {
 		return nil
@@ -24,7 +28,7 @@ func sendReply(ctx context.Context, api *tele.Bot, reply model.Reply) error {
 		}
 		text := string(runes[:n])
 		runes = runes[n:]
-		opts := &tele.SendOptions{}
+		opts := &tele.SendOptions{ThreadID: topic}
 		if len(runes) == 0 && (reply.ProposalID != "" || len(reply.Buttons) > 0) {
 			keyboard := make([][]tele.InlineButton, 0, len(reply.Buttons)+1)
 			for _, row := range reply.Buttons {
